@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="483" height="99" viewBox="0 0 322 66" font-family="Segoe UI, sans-serif">
+  <title>Simulated HUD with 5 incident points, +0.17 SR and +37 Elo</title>
+  <rect width="322" height="66" rx="7" fill="#0b111a"/>
+  <line x1="96" y1="10" x2="96" y2="56" stroke="#2c3948"/>
+  <line x1="211" y1="10" x2="211" y2="56" stroke="#2c3948"/>
+  <g font-size="12" fill="#aabfd1">
+    <text x="13" y="17">INC PTS</text>
+    <text x="110" y="17">Δ SR EST.</text>
+    <text x="225" y="17">Δ ELO EST.</text>
+  </g>
+  <g font-size="31" font-weight="600">
+    <text x="12" y="50" fill="#f4f9ff">5</text>
+    <text x="109" y="50" fill="#49eaba">+0.17</text>
+    <text x="224" y="50" fill="#49eaba">+37</text>
+  </g>
+</svg>

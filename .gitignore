@@ -1,0 +1,12 @@
+# Local driver settings in any directory
+.env
+.env.*
+!.env.example
+
+# Local logs, build output and editor files
+*.log
+*.zip
+/dist/
+__pycache__/
+.DS_Store
+Thumbs.db
