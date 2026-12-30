@@ -15,9 +15,9 @@ The preview uses synthetic data. Changing position updates the Elo estimate loca
 ## Install
 
 1. Close Assetto Corsa. Extract the installable ZIP into the game directory. If installing from source, copy the `apps` folder into that directory.
-2. Check that `assettocorsa/apps/lua/lfm_hud/manifest.ini` sits alongside five Lua files and `.env.example`.
+2. Check that `assettocorsa/apps/lua/lfm_hud/manifest.ini` sits alongside six Lua files, `icon.jpg` and `.env.example`.
 3. Set your numeric LFM driver ID once as described below. This is the only setting needed for LFM races.
-4. Launch the game normally. Open **LFM | Incidents, SR and Elo** in the sidebar. **LFM | Settings** is optional. The app keeps counting when the overlay is hidden.
+4. Launch the game normally. After leaving the pit menu, open **LFM | Incidents, SR and Elo** in the apps sidebar. The app keeps counting when the overlay is hidden. The settings window is hidden by default. To expose it in the setup menu, remove `HIDDEN` from the flags for `[WINDOW_1]` in `manifest.ini` before launching.
 
 Updates can replace the application files while preserving your local `.env`. To uninstall, close the game and remove only `apps/lua/lfm_hud/`. Back up your local configuration first if you want to keep it.
 
@@ -104,6 +104,33 @@ The app freezes the estimate when you finish. The model was checked against sing
 | Elo shows `--` | Check your ID, server name, split and grid status. Use **Refresh** if the entry list was incomplete. Elo can work without Real Penalty. |
 | Elo shows `0` | The predicted change rounds to zero or the event does not award Elo. |
 
+## Diagnostics
+
+The app writes `lfm_hud.log` in the Assetto Corsa logs folder, normally `Documents/Assetto Corsa/logs/`. Each startup resets the elapsed time in seconds. The file starts over when the next event would take it past 512 KiB. If writing fails, look for `LFM HUD` in `custom_shaders_patch.log`. The app continues running.
+
+The log records events and changes in state. An unchanged frame produces no output. For example, a short excerpt from a simulated race might look like this.
+
+```text
++0.000 startup version=0.5.1
++0.003 config ID loaded from .env
++0.020 session index/type=2/3
++0.031 grid status=requested
++0.862 metadata turns=15 weight=1.70 threshold=1.30 grid_sr=true
++0.863 elo drivers=8 k=1
++5.100 start partial=false automatic=true timed=false
++5.105 rp status=ready
++5.110 hud live=true sr=true elo=true
++19.325 cut race_s=14.225 points=1
+```
+
+- `startup` confirms the app loaded. `hud` marks the first draw attempt and changes in availability. In practice and qualifying, `live=false` is expected.
+- `profile` and `grid` report request outcomes. For example, `http_429` indicates a rate limit. Wait before refreshing.
+- `rp` tracks Real Penalty readiness. `cut` and `hit` show the event time since the start and the recalculated total. A total can stay unchanged during the cooldown.
+- `distance` and `finish` report completed, projected and leader laps. Late log entries can still update the points after the finish.
+- `error` records the affected stage and a Lua source location when available. Check CSP's own logs for errors that prevent the app from loading.
+
+For help from an LLM, share the section from the relevant `startup` to the first unexpected event. Describe the session type, what you expected and what you saw. The dedicated log omits IDs, names, server addresses, absolute ratings, rating changes, raw HTTP data, Real Penalty lines and raw exceptions. Review the excerpt before sharing. Timings, incident counts and event parameters can still reveal details of your race. Never share your `.env` or the private archive.
+
 ## Privacy and network access
 
 The ID is a public identifier stored in a local plaintext file. Keep passwords, tokens and Steam credentials out of it. The HUD keeps the active ID in memory and saves neither the ID nor the entry list to CSP storage. CSP retains manual SR and track preferences.
@@ -121,4 +148,6 @@ lua tests/run.lua
 python tools/package.py
 ```
 
-Tests use synthetic data and simulated CSP and HTTP calls. They do not open the game or contact LFM. The build writes `dist/lfm-hud.zip` from an explicit list of public files, including the blank template. Live behavior still needs verification in the simulator.
+Tests use synthetic data and simulated CSP and HTTP calls. They do not open the game or contact LFM. The default build writes `dist/lfm-hud.zip` from an explicit list of public files, including the blank template.
+
+For a personal installation, `python tools/package.py --private` writes `dist/lfm-hud-private.zip` with the local `.env` from the app folder. Distribute only the public ZIP.

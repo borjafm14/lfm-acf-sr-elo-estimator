@@ -32,23 +32,26 @@ end
 
 local function get(path, done)
   local function receive(err, response)
-    if (err and err ~= '') or not response or response.status ~= 200 then return done(nil) end
+    if (err and err ~= '') or not response then return done(nil, 'network_error') end
+    if response.status ~= 200 then
+      return done(nil, 'http_'..tostring(tonumber(response.status) or 'unknown'))
+    end
     local ok, data = pcall(JSON.parse, response.body)
-    if not ok or type(data) ~= 'table' then return done(nil) end
+    if not ok or type(data) ~= 'table' then return done(nil, 'invalid_json') end
     done(data)
   end
   local ok = pcall(function()
     web.get('https://api3.lowfuelmotorsport.com/api/'..path, {Accept='application/json'}, receive)
   end)
-  if not ok then done(nil) end
+  if not ok then done(nil, 'request_failed') end
 end
 
 function M.fetch(id, done)
   if not M.valid(id) then return done(nil) end
-  get('users/getUserData/'..id..'?with_achievements=true', function(user)
-    if not user or tonumber(user.id) ~= tonumber(id) then return done(nil) end
+  get('users/getUserData/'..id..'?with_achievements=true', function(user, reason)
+    if not user or tonumber(user.id) ~= tonumber(id) then return done(nil, reason or 'wrong_profile') end
     local sr = tonumber(user.safety_rating)
-    if not sr or not (sr >= 1 and sr <= 9.99) then return done(nil) end
+    if not sr or not (sr >= 1 and sr <= 9.99) then return done(nil, 'invalid_sr') end
     done(math.floor(sr*100+0.5)/100)
   end)
 end

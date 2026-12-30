@@ -1,3 +1,5 @@
+local Log = require('lfm_log')
+Log.event('startup', 'version=0.5.1')
 local Core = require('lfm_core')
 local RP = require('lfm_rp')
 local Profile = require('lfm_profile')
@@ -9,6 +11,7 @@ local defaults = {spa=19, acu_sepang=15, zw_croft=16, zandvoort2023=13, adelaide
   monza=11, fn_barcelona=14, road_atlanta2018=11, vhe_hockenheim=14, ks_red_bull_ring=10}
 local config = ac.storage({sr=0}, 'lfm_hud.settings.')
 local profileID, profileSource = Profile.readEnv()
+Log.event('config', profileSource)
 local inputID, fetchedSR, requestedAt, serial = '', nil, nil, 0
 local profileStatus = profileID == '' and 'Manual' or 'Ready for race start'
 
@@ -19,8 +22,10 @@ local function fetchProfile()
   fetchedSR, requestedAt = nil, os.time()
   if id == '' then profileStatus = 'Manual' return end
   profileStatus = 'Fetching LFM profile...'
-  Profile.fetch(id, function(sr)
-    if serial ~= request then return end
+  Log.event('profile', 'status=requested')
+  Profile.fetch(id, function(sr, reason)
+    if serial ~= request then return Log.event('profile', 'status=stale') end
+    Log.event('profile', 'status='..(reason or 'ok'))
     fetchedSR = sr
     profileStatus = sr and 'LFM Safety Rating updated' or 'Profile unavailable. Refresh or go offline.'
   end)
@@ -54,9 +59,11 @@ end
 
 local function reset(now, key)
   race, lastPoll, rpOnline, sessionKey = Core.newRace(), -math.huge, false, key
+  if key then Log.event('session', 'index/type='..key) end
   reader = RP.new(track, now - 20, function(t)
     if race.start and t >= race.start - 0.2 and t <= (race.finished or math.huge) then
       Core.add(race, t, 'cut')
+      Log.event('cut', string.format('race_s=%.3f points=%d', t - race.start, race.points))
     end
   end)
 end
@@ -77,29 +84,39 @@ local function requestGrid(sim, now)
   if race.nextLookup and now < race.nextLookup then return end
   local raceID, split = Elo.server(ac.getServerName())
   if not raceID then
+    if not race.nextLookup then Log.event('grid', 'status=unrecognized_server') end
     race.gridStatus, race.nextLookup = 'Unrecognized LFM server', now + 3
     return
   end
   local request = {}
   race.gridRequest, race.gridStatus = request, 'Fetching grid...'
-  Profile.fetchGrid(raceID, function(data)
-    if race.gridRequest ~= request or profileID ~= id then return end
+  Log.event('grid', 'status=requested')
+  Profile.fetchGrid(raceID, function(data, failure)
+    if race.gridRequest ~= request or profileID ~= id then return Log.event('grid', 'status=stale') end
+    if failure then Log.event('grid', 'status='..failure) end
     local valid, settings, reason = pcall(Profile.raceSettings, data, raceID, split, id)
     if valid then
       race.settings, race.settingsError = settings, reason
     else
+      Log.failure('settings', settings)
       race.settingsError = 'Unexpected race format'
     end
     local ok, grid, status = pcall(Elo.build, data, raceID, split, id)
     if ok then
       race.grid, race.gridStatus = grid, status
     else
+      Log.failure('grid', grid)
       race.gridStatus = 'Unexpected grid format'
     end
+    local s = race.settings
+    Log.event('metadata', s and string.format('turns=%d weight=%.2f threshold=%.2f grid_sr=%s',
+      s.turns, s.weight, s.threshold, tostring(s.sr ~= nil)) or race.settingsError)
+    Log.event('elo', race.grid and string.format('drivers=%d k=%g',race.grid.n,race.grid.k) or race.gridStatus)
   end)
 end
 
 local function selectProfile(id, source)
+  Log.event('config', source)
   profileID, profileSource, inputID = id, source, ''
   race.settings, race.settingsError = nil, nil
   race.grid, race.gridRequest, race.gridStatus, race.nextLookup = nil, nil, nil, nil
@@ -129,11 +146,17 @@ function script.update(dt)
   elseif not race.start and not car.isRaceFinished then
     race.start = now
     race.partial = not race.sawGrid and (car.lapCount > 0 or car.lapTimeMs > 15000)
+    Log.event('start', 'partial='..tostring(race.partial)..' automatic='..tostring(automatic(sim))
+      ..' timed='..tostring(sim.isTimedRace))
   end
 
   if not race.finished then
     local active = race.start ~= nil and car.isConnected and not car.isInPit
+    local hits, laps, target = race.hits, race.laps, race.target
     Core.sampleDamage(race, car.damage, now, active)
+    if hits ~= race.hits then
+      Log.event('hit', string.format('race_s=%.3f points=%d', now - race.start, race.points))
+    end
     if race.start then
       race.position = car.racePosition
       Core.observeLap(race, car.lapCount, car.previousLapTimeMs)
@@ -142,12 +165,23 @@ function script.update(dt)
         automatic(sim) and 0 or manualLaps)
       -- Completed leader laps are a lower bound until the finish.
       race.leaderLaps = math.max(0, sim.leaderLapCount or 0)
+      if race.finished or laps ~= race.laps or target ~= race.target then
+        Log.event(race.finished and 'finish' or 'distance', string.format(
+          'laps=%d projected=%s leader=%d points=%d',race.laps,tostring(race.target),race.leaderLaps,race.points))
+      end
     end
   end
   if race.start and now - lastPoll >= 0.5 and now <= (race.finished or math.huge) + 10 then
     lastPoll = now
     local ok, ready = pcall(RP.poll, reader, logDir, loadedAt, now)
     rpOnline = ok and ready or false
+    local state = not ok and 'error' or rpOnline and 'ready' or
+      (not reader.path and 'missing_file' or not reader.racing and 'waiting_for_race' or 'waiting_for_track')
+    if race.rpState ~= state then
+      race.rpState = state
+      Log.event('rp', 'status='..state)
+      if not ok then Log.failure('rp', ready) end
+    end
   end
 end
 
@@ -260,6 +294,11 @@ function script.windowMain()
   end
 
   local elo = live and Elo.delta(race.grid, race.position) or nil
+  local srReady, eloReady = delta ~= nil, elo ~= nil
+  if race.srReady ~= srReady or race.eloReady ~= eloReady or race.live ~= live then
+    Log.event('hud', 'live='..tostring(live)..' sr='..tostring(srReady)..' elo='..tostring(eloReady))
+    race.srReady, race.eloReady, race.live = srReady, eloReady, live
+  end
   ui.drawRectFilled(vec2(0,0), vec2(322,66), ink, 7)
   ui.drawLine(vec2(96,10),vec2(96,56),line,1)
   ui.drawLine(vec2(211,10),vec2(211,56),line,1)
@@ -272,3 +311,18 @@ function script.windowMain()
   local eloText = elo == nil and '--' or (elo == 0 and '0' or fmt('%+d',elo))
   label(224,19,eloText,31,deltaColor(elo))
 end
+
+-- Preserve CSP's normal error handling and record a shareable location.
+local function traced(stage, callback)
+  return function(...)
+    local ok, err = pcall(callback, ...)
+    if not ok then
+      Log.failure(stage, err)
+      error(err, 0)
+    end
+  end
+end
+
+script.update = traced('update', script.update)
+script.windowMain = traced('hud', script.windowMain)
+script.windowSettings = traced('settings', script.windowSettings)

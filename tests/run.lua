@@ -113,6 +113,17 @@ local origTime = os.time
 os.time = function(d) if d then return origTime(d) end return epoch + seconds end
 os.preciseClock = function() return seconds end
 local log = header
+local diagnostics, fallback, denied = '', {}, false
+io.open = function(path, mode)
+  assert(path == 'test/logs/lfm_hud.log')
+  if denied then return nil, 'access denied' end
+  assert(mode == 'ab' or mode == 'wb')
+  if mode == 'wb' then diagnostics = '' end
+  return {
+    write=function(file,line) diagnostics = diagnostics..line return file end,
+    close=function() return true end
+  }
+end
 io.scanDir = function() return {'session_20260316_120000.log','session_20260101_121212.log'} end
 io.creationTime = function(path) assert(path:match('20260316')) return epoch end
 local env
@@ -121,7 +132,7 @@ io.load = function(path)
   assert(path:match('%.log$'), 'unexpected file access')
   return log
 end
-io.fileSize = function() return #log end
+io.fileSize = function(path) return path == 'test/logs/lfm_hud.log' and #diagnostics or #log end
 local function nop() end
 local function vector(...) return {...} end
 rgbm,vec2 = vector,vector
@@ -133,9 +144,10 @@ ui = {drawRectFilled=nop, setCursor=nop, drawLine=nop, setNextItemWidth=nop,
 sim = {currentSessionIndex=1,raceSessionType=2,isSessionStarted=true,timeToSessionStart=0}
 car = {damage={[0]=0,0,0,0},isConnected=true,lapCount=0,lapTimeMs=0,previousLapTimeMs=0}
 local start
-ac = {SessionType={Race=3},FolderID={Root=1},
+ac = {SessionType={Race=3},FolderID={Root=1,Logs=7},
+  log=function(msg) fallback[#fallback+1]=msg end,
   getTrackID=function() return 'spa' end, getTrackFullID=function() return 'spa/GP' end,
-  getFolder=function() return 'test' end, getCar=function() return car end,
+  getFolder=function(id) return id==7 and 'test/logs' or 'test' end, getCar=function() return car end,
   getSim=function() return sim end, getSession=function() return {laps=8} end,
   storage=function(t) if t.sr then t.sr=6 end return t end,
   onSessionStart=function(fn) start=fn end}
@@ -371,4 +383,48 @@ payload.track=nil
 pending[4](nil,{status=200,body=payload})
 frame(73)
 check(draw['+87'] and draw['--'] and not draw['+0.45'],'no settings carried over between races')
+check(diagnostics:find('startup version=0.5.1',1,true) and #fallback==0,'file logging enabled')
+check(diagnostics:find('rp status=ready') and diagnostics:find('rp status=waiting_for_race'),'RP transitions')
+check(diagnostics:find('hit race_s=') and diagnostics:find('cut race_s=') and diagnostics:find('finish laps=8'),
+  'incident and finish diagnostics')
+check(diagnostics:find('grid status=stale') and diagnostics:find('metadata turns=15')
+  and diagnostics:find('hud live=true sr=true elo=true'),'grid and HUD transitions')
+local steady = #diagnostics
+for i=1,100 do frame(74) end
+check(steady==#diagnostics, 'no messages for unchanged frames')
+start()
+frame(75)
+pending[5](nil,{status=429,body='private payload'})
+check(diagnostics:find('grid status=http_429'),'rate limit diagnosis')
+start()
+frame(76)
+pending[6]('https://private.example/123456',nil)
+check(diagnostics:find('grid status=network_error'),'connection error diagnosis')
+local Logger=require('lfm_log')
+Logger.failure('rp','C:/Users/private/lfm_rp.lua:88: attempt to index private')
+check(diagnostics:find('stage=rp at=lfm_rp.lua:88 kind=index',1,true),'sanitized error location')
+for _,secret in ipairs({'private','123456','123','7.25','5.50','1500','http://','https://','Real Penalty -'}) do
+  check(not diagnostics:find(secret,1,true),'sensitive content in diagnostics')
+end
+diagnostics=string.rep('x',512*1024)
+package.loaded.lfm_log=nil
+Logger=require('lfm_log')
+Logger.event('rollover')
+check(#diagnostics<100 and diagnostics:find('rollover'),'bounded log size')
+denied=true
+Logger.event('denied')
+Logger.event('still_running')
+check(#fallback==3 and fallback[3]:find('still_running'),'CSP log fallback after file error')
+package.loaded.lfm_log=nil
+Logger=require('lfm_log')
+io.open=nil
+io.load=function(path) assert(path=='test/logs/lfm_hud.log') return diagnostics end
+io.save=function(path,data) assert(path=='test/logs/lfm_hud.log') diagnostics=data return true end
+Logger.event('save_only')
+check(diagnostics:find('rollover') and diagnostics:find('save_only'),'CSP whole-file API')
+local oldCar=ac.getCar
+ac.getCar=function() error('lfm_hud.lua:21: attempt to index private',0) end
+check(not pcall(script.update,0.016) and diagnostics:find('error stage=update at=lfm_hud.lua:21',1,true)
+  and not diagnostics:find('private'),'record a callback failure and propagate it to CSP')
+ac.getCar=oldCar
 print('OK - '..checks..' checks and 549 SR monotonicity cases')
