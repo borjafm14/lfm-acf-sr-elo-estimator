@@ -1,5 +1,5 @@
 local Log = require('lfm_log')
-Log.event('startup', 'version=0.5.1')
+Log.event('startup', 'version=0.7.0')
 local Core = require('lfm_core')
 local RP = require('lfm_rp')
 local Profile = require('lfm_profile')
@@ -275,22 +275,52 @@ function script.windowSettings()
   label(12,260,'Elo   '..gridInfo,13,race.grid and mint or muted)
 end
 
-local function deltaColor(value)
+local softMint = rgbm(0.52, 0.82, 0.73, 1)
+local softCoral = rgbm(0.93, 0.61, 0.56, 1)
+local function deltaColor(value, current)
   if value == nil then return muted end
-  if value == 0 then return white end
+  if value == 0 then return current and white or muted end
+  if not current then return value > 0 and softMint or softCoral end
   return value > 0 and mint or coral
 end
 
+local focus = rgbm(0.115, 0.195, 0.28, 1)
+local accent = rgbm(0.39, 0.80, 1, 1)
+local function centered(x, y, width, height, text, size, color)
+  ui.dwriteDrawTextClipped(text, size, vec2(x,y), vec2(x+width,y+height),
+    ui.Alignment.Center, ui.Alignment.Center, color)
+end
+
+local function srDelta(initial, settings, extra)
+  local sr = Core.project(initial, race, settings, extra)
+  if sr then return math.floor((sr - initial) * 100 + 0.5) / 100 end
+end
+
+-- Column zero stays in focus. The other four columns are independent scenarios.
+local function cell(column, isSR, title, value)
+  local current = column == 0
+  local x, y = current and 88 or 204 + (column - 1) * 72, isSR and 4 or 60
+  local width = current and 116 or 72
+  local text = '--'
+  if value ~= nil then
+    if isSR then text = fmt('%+.2f',value)
+    else text = value == 0 and '0' or fmt('%+d',value) end
+  end
+  centered(x,y+1,width,17,title,12,current and white or muted)
+  centered(x,y+16,width,37,text,current and 32 or 20,deltaColor(value,current))
+end
+
+local extraLabels = {'+1 PT', '+2 PTS', '+3 PTS', '+4 PTS'}
+local offsets = {-2, -1, 1, 2}
 function script.windowMain()
   local sim = ac.getSim()
   local live = isRace(sim) and race.start and not sim.isReplayActive and not sim.isReplayOnlyMode
   local partial = live and (not rpOnline or race.partial)
-  local delta
+  local delta, initial, settings
   if live and not partial and race.target then
-    local s = activeSettings(sim)
-    local initial = profileID == '' and config.sr or (s and s.sr) or fetchedSR
-    local sr = Core.project(initial, race, s)
-    if sr then delta = math.floor((sr - initial) * 100 + 0.5) / 100 end
+    settings = activeSettings(sim)
+    initial = profileID == '' and config.sr or (settings and settings.sr) or fetchedSR
+    delta = srDelta(initial, settings, 0)
   end
 
   local elo = live and Elo.delta(race.grid, race.position) or nil
@@ -299,17 +329,24 @@ function script.windowMain()
     Log.event('hud', 'live='..tostring(live)..' sr='..tostring(srReady)..' elo='..tostring(eloReady))
     race.srReady, race.eloReady, race.live = srReady, eloReady, live
   end
-  ui.drawRectFilled(vec2(0,0), vec2(322,66), ink, 7)
-  ui.drawLine(vec2(96,10),vec2(96,56),line,1)
-  ui.drawLine(vec2(211,10),vec2(211,56),line,1)
-  label(13,5,'INC PTS',12,muted)
-  label(110,5,'Δ SR EST.',12,muted)
-  label(225,5,'Δ ELO EST.',12,muted)
+  local expanded = srReady or eloReady
+  ui.drawRectFilled(vec2(0,0), vec2(expanded and 496 or 208,120), ink, 7)
+  ui.drawRectFilled(vec2(88,4),vec2(204,116),focus,5)
+  ui.drawLine(vec2(89,9),vec2(89,111),accent,3)
+  ui.drawLine(vec2(98,60),vec2(expanded and 484 or 194,60),line,1)
   local points = live and (tostring(race.points)..(partial and '*' or '')) or '--'
-  label(12,19,points,31,partial and amber or white)
-  label(109,19,delta and fmt('%+.2f',delta) or '--',31,deltaColor(delta))
-  local eloText = elo == nil and '--' or (elo == 0 and '0' or fmt('%+d',elo))
-  label(224,19,eloText,31,deltaColor(elo))
+  centered(0,31,88,18,'INC PTS',12,muted)
+  centered(0,47,88,41,points,31,partial and amber or white)
+  cell(0,true,'Δ SR EST.',delta)
+  cell(0,false,eloReady and ('P'..race.position..' · Δ ELO EST.') or 'Δ ELO EST.',elo)
+  for i = 1, 4 do
+    if srReady then cell(i,true,extraLabels[i],srDelta(initial,settings,i)) end
+    if eloReady then
+      local p = race.position + offsets[i]
+      local projected = Elo.delta(race.grid,p)
+      if projected ~= nil then cell(i,false,'P'..p,projected) end
+    end
+  end
 end
 
 -- Preserve CSP's normal error handling and record a shareable location.

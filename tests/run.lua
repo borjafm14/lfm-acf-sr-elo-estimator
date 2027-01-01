@@ -108,7 +108,7 @@ RP.read(old,data)
 check(not old.ready, 'stale session')
 
 -- Run the app with simulated CSP and Real Penalty data.
-local seconds, draw, click = 0, {}, nil
+local seconds, draw, click, slots, srSlots = 0, {}, nil, {}, {}
 local origTime = os.time
 os.time = function(d) if d then return origTime(d) end return epoch + seconds end
 os.preciseClock = function() return seconds end
@@ -137,6 +137,16 @@ local function nop() end
 local function vector(...) return {...} end
 rgbm,vec2 = vector,vector
 ui = {drawRectFilled=nop, setCursor=nop, drawLine=nop, setNextItemWidth=nop,
+  Alignment={Center=0},
+  dwriteDrawTextClipped=function(t,size,a,b,h,v,color)
+    assert(a[1]>=0 and b[1]<=496 and a[2]>=0 and b[2]<=120 and h==0 and v==0)
+    draw[t]=true
+    if a[1]==0 then return end
+    local row=a[2]<60 and srSlots or slots
+    local slot=row[a[1]] or {}
+    row[a[1]]=slot
+    if a[2]==5 or a[2]==61 then slot.title=t else slot.value,slot.size=t,size end
+  end,
   inputText=function(_,value) return value end,
   button=function(caption) return click == caption end,
   slider=function(_,v) return v,false end,
@@ -154,12 +164,16 @@ ac = {SessionType={Race=3},FolderID={Root=1,Logs=7},
 script = {}
 require('lfm_hud')
 local function frame(t,button)
-  seconds, draw, click = t, {}, button
+  seconds, draw, click, slots, srSlots = t, {}, button, {}, {}
   script.update(0.016)
   script.windowMain()
   local n = 0
   for _ in pairs(draw) do n=n+1 end
-  assert(n <= 6 and draw['INC PTS'] and draw['Δ SR EST.'] and draw['Δ ELO EST.'], 'three-field HUD')
+  assert(n <= 22 and draw['INC PTS'] and srSlots[88].title=='Δ SR EST.', 'HUD fields')
+  assert(slots[88].title:find('Δ ELO EST.',1,true) and slots[88].size==32 and srSlots[88].size==32,
+    'emphasize both current estimates')
+  if srSlots[88].value=='--' then assert(not srSlots[204] and not srSlots[420]) end
+  if slots[88].value=='--' then assert(not slots[204] and not slots[420]) end
 end
 frame(0)
 check(draw['--'],'qualifying')
@@ -173,15 +187,22 @@ check(draw['--'],'starting grid')
 sim.timeToSessionStart=0
 frame(3)
 check(draw['0'] and draw['+0.43'] and not draw['6.43'],'race start')
+for i,expected in ipairs({'+0.40','+0.36','+0.33','+0.19'}) do
+  local slot=srSlots[204+(i-1)*72]
+  check(slot.value==expected and slot.size==20 and slot.title=='+'..i..(i==1 and ' PT' or ' PTS'),
+    'full SR projection including the clean bonus cutoff')
+end
 log = log..line(5,cut)
 frame(6)
 check(draw['1'] and draw['INC PTS'],'local track limit warning')
+check(srSlots[88].value=='+0.40' and srSlots[420].value=='+0.16','move SR scenarios with actual points')
 car.damage[0]=10
 frame(9)
 check(draw['1'] and not draw['5'],'cooldown across incident types')
 car.damage[1]=7
 frame(16)
 check(draw['5'] and draw['+0.16'],'collision after cooldown')
+check(srSlots[88].value=='+0.16','actual contact matches the previous four-point scenario')
 sim.isReplayActive=true
 car.damage[0]=40
 frame(28)
@@ -285,6 +306,12 @@ local auto=settings()
 check(auto.turns==15 and auto.weight==1.7 and auto.threshold==1.3,'numeric strings from LFM')
 check(auto.sr==5.5 and Profile.raceSettings(payload,rid,1,'123').sr==nil,'SR comes from the right split')
 check(Core.project(auto.sr,{target=10,points=6},auto)==5.71,'apply each factor exactly once')
+local scenario={target=10,points=3}
+for i,expected in ipairs({5.63,5.57,5.52,5.44}) do
+  check(Core.project(5.5,scenario,{turns=10,weight=1,threshold=1.4},i)==expected,
+    'scenarios across the break-even point')
+end
+check(scenario.points==3,'hypothetical points never change the race')
 check(Core.project(5.5,{target=10,leaderLaps=12,points=6},auto)==5.67,'observed leader distance')
 check(not Profile.raceSettings(payload,'999',split,'123'),'discard settings for another race')
 payload.track.turns=0
@@ -354,6 +381,25 @@ check(not draw['+87'] and #pending==2,'discard a stale response')
 pending[2](nil,{status=200,body=payload})
 frame(63)
 check(draw['+87'] and draw['0*'],'Elo works independently of RP')
+local values={'+87','+62','+37','+13','-12','-37','-62','-87'}
+for position=1,8 do
+  car.racePosition=position
+  frame(63)
+  for i,x in ipairs({204,276,88,348,420}) do
+    local p=position+i-3
+    local slot=slots[x]
+    if values[p] then
+      local title='P'..p..(i==3 and ' · Δ ELO EST.' or '')
+      check(slot and slot.title==title and slot.value==values[p] and slot.size==(i==3 and 32 or 20),
+        'correct finish position and total Elo change')
+    else
+      check(not slot,'leave invalid positions blank')
+    end
+  end
+end
+car.racePosition=0
+frame(63)
+check(slots[88].value=='--' and not slots[276] and not slots[348],'invalid position hides alternatives')
 car.racePosition=8
 frame(64)
 check(draw['-87'] and #pending==2,'position change requires no new request')
@@ -361,7 +407,8 @@ car.isRaceFinished=true
 frame(65)
 car.racePosition=1
 frame(66)
-check(draw['-87'],'freeze the result at the finish')
+check(draw['-87'] and slots[88].value=='-87' and slots[204].value=='-37' and not slots[348],
+  'freeze the range at the finish')
 sim.isReplayActive=true
 frame(67)
 check(not draw['-87'],'hide Elo in replays')
@@ -373,6 +420,7 @@ check(draw['--'] and not draw['+0.42'],'wait for race data instead of applying o
 pending[3](nil,{status=200,body=payload})
 frame(71)
 check(draw['+0.45'] and draw['+87'],'use starting grid SR without manual configuration')
+check(srSlots[420].value=='+0.23' and slots[420].value=='+37','independent online SR and Elo scenarios')
 script.windowSettings()
 check(draw['Automatic settings from LFM'] and not draw['Turns per lap'],'online settings are read-only')
 check(draw['Turns per lap   15     Track factor   1.70'] and draw['SR threshold factor   1.30'],
@@ -383,7 +431,7 @@ payload.track=nil
 pending[4](nil,{status=200,body=payload})
 frame(73)
 check(draw['+87'] and draw['--'] and not draw['+0.45'],'no settings carried over between races')
-check(diagnostics:find('startup version=0.5.1',1,true) and #fallback==0,'file logging enabled')
+check(diagnostics:find('startup version=0.7.0',1,true) and #fallback==0,'file logging enabled')
 check(diagnostics:find('rp status=ready') and diagnostics:find('rp status=waiting_for_race'),'RP transitions')
 check(diagnostics:find('hit race_s=') and diagnostics:find('cut race_s=') and diagnostics:find('finish laps=8'),
   'incident and finish diagnostics')
@@ -400,6 +448,14 @@ start()
 frame(76)
 pending[6]('https://private.example/123456',nil)
 check(diagnostics:find('grid status=network_error'),'connection error diagnosis')
+event.elo_active=0
+car.racePosition=4
+start()
+frame(77)
+pending[7](nil,{status=200,body=payload})
+frame(78)
+check(slots[204].value=='0' and slots[88].value=='0' and slots[420].value=='0',
+  'unranked projections remain zero')
 local Logger=require('lfm_log')
 Logger.failure('rp','C:/Users/private/lfm_rp.lua:88: attempt to index private')
 check(diagnostics:find('stage=rp at=lfm_rp.lua:88 kind=index',1,true),'sanitized error location')

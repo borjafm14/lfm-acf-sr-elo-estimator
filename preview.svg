@@ -1,16 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="483" height="99" viewBox="0 0 322 66" font-family="Segoe UI, sans-serif">
-  <title>Simulated HUD with 5 incident points, +0.17 SR and +37 Elo</title>
-  <rect width="322" height="66" rx="7" fill="#0b111a"/>
-  <line x1="96" y1="10" x2="96" y2="56" stroke="#2c3948"/>
-  <line x1="211" y1="10" x2="211" y2="56" stroke="#2c3948"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="992" height="240" viewBox="0 0 496 120" font-family="Segoe UI, sans-serif" text-anchor="middle">
+  <title>Three incident points and P8 project +0.28 SR and +4 Elo. The four columns on the right show alternatives.</title>
+  <rect width="496" height="120" rx="7" fill="#0b111a"/>
+  <rect x="88" y="4" width="116" height="112" rx="5" fill="#1d3247"/>
+  <path d="M89 9V111" stroke="#63ccff" stroke-width="3"/>
+  <path d="M98 60H484" stroke="#2c3948"/>
   <g font-size="12" fill="#aabfd1">
-    <text x="13" y="17">INC PTS</text>
-    <text x="110" y="17">Δ SR EST.</text>
-    <text x="225" y="17">Δ ELO EST.</text>
+    <text x="44" y="44">INC PTS</text>
+    <text x="146" y="18" fill="#f4f9ff">Δ SR EST.</text>
+    <text x="146" y="74" fill="#f4f9ff">P8 · Δ ELO EST.</text>
+    <text x="240" y="18">+1 PT</text>
+    <text x="312" y="18">+2 PTS</text>
+    <text x="384" y="18">+3 PTS</text>
+    <text x="456" y="18">+4 PTS</text>
+    <text x="240" y="74">P6</text>
+    <text x="312" y="74">P7</text>
+    <text x="384" y="74">P9</text>
+    <text x="456" y="74">P10</text>
   </g>
-  <g font-size="31" font-weight="600">
-    <text x="12" y="50" fill="#f4f9ff">5</text>
-    <text x="109" y="50" fill="#49eaba">+0.17</text>
-    <text x="224" y="50" fill="#49eaba">+37</text>
+  <g font-size="32" font-weight="600" fill="#49eaba">
+    <text x="44" y="78" fill="#f4f9ff" font-size="31">3</text>
+    <text x="146" y="50">+0.28</text>
+    <text x="146" y="106">+4</text>
+  </g>
+  <g font-size="20" fill="#85d1ba">
+    <text x="240" y="46">+0.13</text>
+    <text x="312" y="46">+0.07</text>
+    <text x="384" y="46">+0.02</text>
+    <text x="456" y="46" fill="#ed9c8f">-0.06</text>
+    <text x="240" y="102">+24</text>
+    <text x="312" y="102">+14</text>
+    <text x="384" y="102" fill="#ed9c8f">-6</text>
+    <text x="456" y="102" fill="#ed9c8f">-16</text>
   </g>
 </svg>

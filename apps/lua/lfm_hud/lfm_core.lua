@@ -120,11 +120,12 @@ function M.predict(sr, points, turns, threshold, completion)
   return clamp(result, 100, 999) / 100
 end
 
-function M.project(sr, race, settings)
+-- Apply hypothetical points only to the prediction. Keep the event history intact.
+function M.project(sr, race, settings, extraPoints)
   if not settings or not race.target or race.target <= 0 then return nil end
   local turns = race.target * settings.turns * settings.weight
   local distance = math.max(race.target, race.leaderLaps or 0)
-  return M.predict(sr, race.points, turns, settings.threshold, race.target / distance)
+  return M.predict(sr, race.points + (extraPoints or 0), turns, settings.threshold, race.target / distance)
 end
 
 return M

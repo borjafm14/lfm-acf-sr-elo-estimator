@@ -7,10 +7,15 @@ A compact Lua overlay for the original **Assetto Corsa** with **Custom Shaders P
 | Field | What it means |
 | --- | --- |
 | **INC PTS** | Estimated incident points so far. An asterisk indicates incomplete data. |
-| **Δ SR EST.** | Projected Safety Rating change if you finish without further incidents. |
-| **Δ ELO EST.** | Projected Elo change if you finish in your current position. |
+| **Δ SR EST.** | Projected Safety Rating change with your current incident points and up to four additional points. |
+| **Δ ELO EST.** | Projected Elo changes for your position and up to two places ahead and behind. |
 
-The preview uses synthetic data. Changing position updates the Elo estimate locally. Pit stops, penalties, retirements and final classification changes can affect the outcome.
+The highlighted column shows your projected changes if you finish in your current position without further incidents. Each row on the right shows four alternatives. Read each value as the total rating change for that scenario.
+
+- **Top row** — Each extra point triggers a full recalculation at the same projected distance. In the simulated preview, three points give +0.28 SR. One more point removes the clean bonus and brings the estimate to +0.13. Four more points would bring it to −0.06.
+- **Bottom row** — The first two slots show better finishes and the last two show worse finishes. In the preview, P7 earns 10 more Elo than P8. Positions outside the split stay blank.
+
+The HUD calculates all scenarios locally. They never alter the incident counter or require extra network requests. Pit stops, penalties, retirements and final classification changes can affect the outcome.
 
 ## Install
 
@@ -111,7 +116,7 @@ The app writes `lfm_hud.log` in the Assetto Corsa logs folder, normally `Documen
 The log records events and changes in state. An unchanged frame produces no output. For example, a short excerpt from a simulated race might look like this.
 
 ```text
-+0.000 startup version=0.5.1
++0.000 startup version=0.7.0
 +0.003 config ID loaded from .env
 +0.020 session index/type=2/3
 +0.031 grid status=requested
